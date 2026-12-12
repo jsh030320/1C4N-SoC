@@ -1,6 +1,6 @@
-// UVM top: soc_top 과 인터페이스 연결, 데이터 로드, Injected Bug 제어, run_test
+// UVM top: soc_top 과 인터페이스 연결, 데이터 로드, Injected Bug 제어, VCD 파형, run_test
 // +BOOTROM +FLASH (메모리 모델), +FRAMES=<frames.hex> +LABELS=<labels.hex>, +UVM_TESTNAME
-// +INJECT_BUG=<0:off, 1:class오염, 2:fid오염, 3:출력고착> +INJECT_TARGET=<n>
+// +INJECT_BUG=<0:off, 1:class오염, 2:fid오염, 3:출력고착> +INJECT_TARGET=<n> +WAVE=<file.vcd>
 `timescale 1ns/1ps
 module soc_tb_top;
     import uvm_pkg::*;
@@ -69,17 +69,15 @@ module soc_tb_top;
     end
 
     initial begin
-        string wave_f;
-if ($value$plusargs("WAVE=%s", wave_f)) begin
-    $dumpfile(wave_f);
-    $dumpvars(1, soc_tb_top, soc_tb_top.cam, soc_tb_top.gpio, soc_tb_top.bus,
-                 soc_tb_top.dut, soc_tb_top.dut.u_dma, soc_tb_top.dut.u_cc, soc_tb_top.dut.u_sbc);
-end
         string f;
+        string wave_f;
         void'($value$plusargs("INJECT_BUG=%d", inject_bug));
         void'($value$plusargs("INJECT_TARGET=%d", inject_target));
-        if ($value$plusargs("FRAMES=%s", f)) $readmemh(f, g_frames);
-        if ($value$plusargs("LABELS=%s", f)) $readmemh(f, g_labels);
+        if ($value$plusargs("WAVE=%s", wave_f)) begin
+            $dumpfile(wave_f);$dumpvars(0, soc_tb_top);
+        end
+        if ($value$plusargs("FRAMES=\%s", f)) $readmemh(f, g_frames);
+        if ($value$plusargs("LABELS=\%s", f)) $readmemh(f, g_labels);
         uvm_config_db #(virtual cam_if)::set(null, "*", "cam_vif", cam);
         uvm_config_db #(virtual gpio_if)::set(null, "*", "gpio_vif", gpio);
         uvm_config_db #(virtual bus_if)::set(null, "*", "bus_vif", bus);
