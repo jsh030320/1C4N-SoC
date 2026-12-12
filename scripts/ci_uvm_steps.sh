@@ -1,7 +1,8 @@
 # ci_uvm.sh 가 source 한다. UVM 시험.
-run_uvm() {  # run_uvm <test>
-  local t=$1
-  if build/uvm/soc/Vsoc_tb_top +UVM_TESTNAME=$t +BOOTROM=build/uvm/boot.hex +FLASH=build/uvm/flash.hex \
+run_uvm() {  # run_uvm <test> [wave_flag]
+  local t=$1 wopt=""
+  if [ "${2:-0}" = "1" ]; then wopt="+WAVE=build/logs/wave_${t}.vcd"; fi
+  if build/uvm/soc/Vsoc_tb_top +UVM_TESTNAME=$t $wopt +BOOTROM=build/uvm/boot.hex +FLASH=build/uvm/flash.hex \
        +FRAMES=build/uvm/frames.hex +LABELS=build/uvm/labels.hex > build/logs/uvm_$t.log 2>&1 \
      && grep -q "UVM_ERROR :    0" build/logs/uvm_$t.log && grep -q "UVM_FATAL :    0" build/logs/uvm_$t.log; then
     echo "PASS uvm $t: $(grep -o 'camera frames.*' build/logs/uvm_$t.log | head -1)"
@@ -11,6 +12,8 @@ run_uvm() {  # run_uvm <test>
     tail -n 30 build/logs/uvm_$t.log; fail=1
   fi
 }
+run_uvm soc_corner_test 1
+run_uvm soc_ovf_recovery_test 1
 
 run_uvm_bug() {  # run_uvm_bug <mode> <expected_err_cnt> <label>
   local mode=$1 exp=$2 lbl=$3
@@ -32,7 +35,7 @@ PKG="board/pkg/soc_pkg.sv"
 CPU="chip/top/top_pkg.sv chip/rtl/cpu_pkg.sv chip/pnrSrc/etri050_std.v chip/rtl/ADDER.sv chip/rtl/MUL.sv chip/rtl/ALU_CORE.sv chip/rtl/REGFILE_banked.sv chip/rtl/CPU_CONTROL.sv chip/rtl/CORE.sv chip/rtl/top_cpu_synth.sv"
 BRD="board/mem/sram_async.sv board/mem/flash.sv board/mem/boot_rom.sv board/bus/shared_arb.sv board/bus/sys_bus_ctrl.sv board/periph/intc.sv board/periph/gpio.sv board/periph/video_dma.sv board/periph/cluster_ctrl.sv board/worker/worker_node.sv board/host/host_block.sv board/soc_top.sv"
 SVA="verif/sva/cpu_sva.sv verif/sva/sbc_sva.sv verif/sva/intc_sva.sv verif/sva/dma_sva.sv verif/sva/cc_sva.sv verif/sva/sva_bind.sv"
-if verilator -Wno-fatal -Wno-lint -Wno-style --binary --timing --assert -j "$(nproc)" --timescale 1ns/1ps \
+if verilator --trace -Wno-fatal -Wno-lint -Wno-style --binary --timing --assert -j "$(nproc)" --timescale 1ns/1ps \
      --top-module soc_tb_top +incdir+"$UVM_HOME" +incdir+verif/uvm +incdir+build/uvm +define+UVM_NO_DPI \
      "$UVM_HOME/uvm_pkg.sv" $PKG $CPU $BRD $SVA verif/uvm/soc_if.sv verif/uvm/soc_uvm_pkg.sv verif/uvm/soc_tb_top.sv \
      --Mdir build/uvm/soc > build/logs/uvm_build.log 2>&1; then
