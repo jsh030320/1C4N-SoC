@@ -12,13 +12,12 @@ run_uvm() {  # run_uvm <test> [wave_flag]
     tail -n 30 build/logs/uvm_$t.log; fail=1
   fi
 }
-run_uvm soc_corner_test 1
-run_uvm soc_ovf_recovery_test 1
 
-run_uvm_bug() {  # run_uvm_bug <mode> <expected_err_cnt> <label>
-  local mode=$1 exp=$2 lbl=$3
+run_uvm_bug() {  # run_uvm_bug <mode> <expected_err_cnt> <label> [wave_flag]
+  local mode=$1 exp=$2 lbl=$3 wopt=""
   local log="build/logs/uvm_bug_${lbl}.log"
-  build/uvm/soc/Vsoc_tb_top +UVM_TESTNAME=soc_bug_check_test +INJECT_BUG=$mode +INJECT_TARGET=2 \
+  if [ "${4:-0}" = "1" ]; then wopt="+WAVE=build/logs/wave_bug_${lbl}.vcd"; fi
+  build/uvm/soc/Vsoc_tb_top +UVM_TESTNAME=soc_bug_check_test +INJECT_BUG=$mode +INJECT_TARGET=2 $wopt \
     +BOOTROM=build/uvm/boot.hex +FLASH=build/uvm/flash.hex \
     +FRAMES=build/uvm/frames.hex +LABELS=build/uvm/labels.hex > "$log" 2>&1 || true
   if grep -Eq "UVM_ERROR :[[:space:]]+${exp}([[:space:]]|$)" "$log" && grep -q "UVM_FATAL :    0" "$log"; then
@@ -35,16 +34,19 @@ PKG="board/pkg/soc_pkg.sv"
 CPU="chip/top/top_pkg.sv chip/rtl/cpu_pkg.sv chip/pnrSrc/etri050_std.v chip/rtl/ADDER.sv chip/rtl/MUL.sv chip/rtl/ALU_CORE.sv chip/rtl/REGFILE_banked.sv chip/rtl/CPU_CONTROL.sv chip/rtl/CORE.sv chip/rtl/top_cpu_synth.sv"
 BRD="board/mem/sram_async.sv board/mem/flash.sv board/mem/boot_rom.sv board/bus/shared_arb.sv board/bus/sys_bus_ctrl.sv board/periph/intc.sv board/periph/gpio.sv board/periph/video_dma.sv board/periph/cluster_ctrl.sv board/worker/worker_node.sv board/host/host_block.sv board/soc_top.sv"
 SVA="verif/sva/cpu_sva.sv verif/sva/sbc_sva.sv verif/sva/intc_sva.sv verif/sva/dma_sva.sv verif/sva/cc_sva.sv verif/sva/sva_bind.sv"
-if verilator --trace -Wno-fatal -Wno-lint -Wno-style --binary --timing --assert -j "$(nproc)" --timescale 1ns/1ps \
+if verilator --trace --trace-depth 3 -Wno-fatal -Wno-lint -Wno-style --binary --timing --assert -j "$(nproc)" --timescale 1ns/1ps \
      --top-module soc_tb_top +incdir+"$UVM_HOME" +incdir+verif/uvm +incdir+build/uvm +define+UVM_NO_DPI \
      "$UVM_HOME/uvm_pkg.sv" $PKG $CPU $BRD $SVA verif/uvm/soc_if.sv verif/uvm/soc_uvm_pkg.sv verif/uvm/soc_tb_top.sv \
      --Mdir build/uvm/soc > build/logs/uvm_build.log 2>&1; then
   echo "PASS uvm build"
-  for t in soc_base_test soc_stress_test soc_run_test \
-           soc_corner_test soc_all_class_test soc_ovf_recovery_test soc_rand_mix_test; do
-    run_uvm $t
-  done
-  run_uvm_bug 1 1 class_corrupt
+  run_uvm soc_base_test
+  run_uvm soc_stress_test
+  run_uvm soc_run_test
+  run_uvm soc_corner_test 1
+  run_uvm soc_all_class_test
+  run_uvm soc_ovf_recovery_test 1
+  run_uvm soc_rand_mix_test
+  run_uvm_bug 1 1 class_corrupt 1
   run_uvm_bug 2 1 fid_corrupt
   run_uvm_bug 3 2 output_stuck
 else
