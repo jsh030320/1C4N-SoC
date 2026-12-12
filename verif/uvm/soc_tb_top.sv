@@ -69,6 +69,12 @@ module soc_tb_top;
     end
 
     initial begin
+        string wave_f;
+if ($value$plusargs("WAVE=%s", wave_f)) begin
+    $dumpfile(wave_f);
+    $dumpvars(1, soc_tb_top, soc_tb_top.cam, soc_tb_top.gpio, soc_tb_top.bus,
+                 soc_tb_top.dut, soc_tb_top.dut.u_dma, soc_tb_top.dut.u_cc, soc_tb_top.dut.u_sbc);
+end
         string f;
         void'($value$plusargs("INJECT_BUG=%d", inject_bug));
         void'($value$plusargs("INJECT_TARGET=%d", inject_target));
