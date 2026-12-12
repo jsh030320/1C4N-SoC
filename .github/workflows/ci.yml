@@ -55,3 +55,9 @@ jobs:
           export PATH=$HOME/verilator-install/bin:$PATH
           export UVM_HOME=$HOME/uvm/src
           bash scripts/ci_uvm.sh
+      - name: Upload UVM logs and waveforms
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uvm-report-artifacts
+          path: build/logs/
