@@ -2,13 +2,15 @@
 class cam_item extends uvm_sequence_item;
     rand bit [7:0] words [128];
     rand int unsigned gap;            // 이전 프레임 끝에서 vsync 까지 클럭
-    int img = -1;                     // 데이터셋 이미지 번호 (-1 이면 무작위 패턴)
+    int img = -1;                     // >=0: 데이터셋, -1: 무작위 패턴, <=-2: 코너 패턴
     int label = -1;
+    int unsigned bubble_pct = 0;      // 픽셀 전송 중 cam_valid=0 버블 삽입 확률 (%)
+    int unsigned bubble_max = 3;      // 한 번의 버블 최대 클럭 수
     constraint c_gap { gap inside {[200 : 80000]}; }
     `uvm_object_utils(cam_item)
     function new(string name = "cam_item"); super.new(name); endfunction
     function string convert2string();
-        return $sformatf("img %0d label %0d gap %0d", img, label, gap);
+        return $sformatf("img %0d label %0d gap %0d bubble %0d%%", img, label, gap, bubble_pct);
     endfunction
 endclass
 
@@ -24,11 +26,17 @@ class cam_driver extends uvm_driver #(cam_item);
             `uvm_fatal("NOVIF", "cam_vif missing")
     endfunction
     task run_phase(uvm_phase phase);
+        int bcyc;
         forever begin
             seq_item_port.get_next_item(req);
             repeat (req.gap) @(negedge vif.clk);
             vif.vsync = 1; @(negedge vif.clk); vif.vsync = 0;
             for (int i = 0; i < 128; i++) begin
+                if (req.bubble_pct > 0 && ($urandom_range(99) < req.bubble_pct)) begin
+                    bcyc = (req.bubble_max > 1) ? (1 + $urandom_range(req.bubble_max - 1)) : 1;
+                    vif.valid = 0;
+                    repeat (bcyc) @(negedge vif.clk);
+                end
                 vif.valid = 1; vif.data = req.words[i]; @(negedge vif.clk);
             end
             vif.valid = 0;

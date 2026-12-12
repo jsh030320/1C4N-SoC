@@ -51,3 +51,102 @@ class soc_run_test extends soc_base_test;
         seq.start(env.cam.sqr);
     endtask
 endclass
+
+// 코너 패턴 검증: 극단적 이진 입력 8종 전원 일치 확인
+class soc_corner_test extends soc_base_test;
+    `uvm_component_utils(soc_corner_test)
+    function new(string name, uvm_component parent); super.new(name, parent); endfunction
+    virtual task stimulus(uvm_phase phase);
+        soc_corner_seq seq = soc_corner_seq::type_id::create("cseq");
+        seq.bubble_pct = 10;
+        seq.start(env.cam.sqr);
+    endtask
+    function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if (env.sb.n_match != 8)
+            `uvm_error("CORNER", $sformatf("expected 8 corner matches, got %0d", env.sb.n_match))
+    endfunction
+endclass
+
+// 전 클래스(0~9) 커버리지 + cam_valid 버블 검증
+class soc_all_class_test extends soc_base_test;
+    `uvm_component_utils(soc_all_class_test)
+    function new(string name, uvm_component parent); super.new(name, parent); endfunction
+    virtual task stimulus(uvm_phase phase);
+        soc_all_class_seq seq = soc_all_class_seq::type_id::create("acseq");
+        seq.start(env.cam.sqr);
+    endtask
+    function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if (env.sb.n_match != 10)
+            `uvm_error("ALLCLS", $sformatf("expected 10 class matches, got %0d", env.sb.n_match))
+    endfunction
+endclass
+
+// 폭주(DMA OVF / Host DROP) 발생 후 정상 복구 검증
+class soc_ovf_recovery_test extends soc_base_test;
+    `uvm_component_utils(soc_ovf_recovery_test)
+    int acc_b = 0, out_b = 0, match_b = 0, dropped_b = 0;
+    function new(string name, uvm_component parent); super.new(name, parent); endfunction
+    virtual task stimulus(uvm_phase phase);
+        soc_burst_ovf_seq bseq = soc_burst_ovf_seq::type_id::create("bseq");
+        soc_frame_seq     rseq = soc_frame_seq::type_id::create("rseq");
+        // Phase 1: 폭주 투입으로 OVF / 프레임 드롭 유도
+        bseq.n = 12;
+        bseq.start(env.cam.sqr);
+        #(90000 * 65ns);                // 폭주 중 받아들여진 1~2프레임 완전 배출 대기
+        dropped_b = env.sb.n_cam - env.sb.n_acc;
+        acc_b     = env.sb.n_acc;
+        out_b     = env.sb.n_out;
+        match_b   = env.sb.n_match;
+        `uvm_info("OVF_REC", $sformatf("after burst: cam=%0d acc=%0d dropped=%0d out=%0d",
+                                       env.sb.n_cam, acc_b, dropped_b, out_b), UVM_LOW)
+        if (dropped_b <= 0)
+            `uvm_error("OVF_REC", "burst did not trigger any OVF/frame drop")
+        // Phase 2: 정상 간격 4프레임 투입 -> 4/4 무손실 복구 확인
+        rseq.n = 4; rseq.gap_min = 45000; rseq.gap_max = 52000;
+        rseq.start(env.cam.sqr);
+    endtask
+    function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if ((env.sb.n_acc - acc_b) != 4 || (env.sb.n_match - match_b) != 4)
+            `uvm_error("OVF_REC", $sformatf("recovery failed: post-burst acc=%0d match=%0d (expected 4/4)",
+                                            env.sb.n_acc - acc_b, env.sb.n_match - match_b))
+        else
+            `uvm_info("OVF_REC", $sformatf("PASS recovery: dropped=%0d during burst, 4/4 recovered cleanly",
+                                           dropped_b), UVM_NONE)
+    endfunction
+endclass
+
+// 랜덤 복합 스트레스: 랜덤 간격 + 노이즈 + cam_valid 버블 + 처리 중 RUN 스위치 비동기 토글
+class soc_rand_mix_test extends soc_base_test;
+    `uvm_component_utils(soc_rand_mix_test)
+    function new(string name, uvm_component parent); super.new(name, parent); endfunction
+    virtual task stimulus(uvm_phase phase);
+        soc_frame_seq seq = soc_frame_seq::type_id::create("rseq");
+        seq.n = 12; seq.gap_min = 8000; seq.gap_max = 50000;
+        seq.noise_pct = 30; seq.short_pct = 20;
+        seq.bubble_pct = 25; seq.bubble_max = 4;
+        fork
+            seq.start(env.cam.sqr);
+            begin
+                for (int k = 0; k < 4; k++) begin
+                    #((8000 + $urandom_range(17000)) * 65ns);
+                    env.gpio.set_run(0);
+                    #((5000 + $urandom_range(15000)) * 65ns);
+                    env.gpio.set_run(1);
+                end
+            end
+        join
+        env.gpio.set_run(1);
+    endtask
+endclass
+
+// Scoreboard 에러 검출 검증용 (+INJECT_BUG=1/2/3 과 함께 실행)
+class soc_bug_check_test extends soc_base_test;
+    `uvm_component_utils(soc_bug_check_test)
+    function new(string name, uvm_component parent);
+        super.new(name, parent);
+        n_frames = 4; gap_min = 45000; gap_max = 50000;
+    endfunction
+endclass
